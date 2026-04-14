@@ -276,9 +276,15 @@ class MQTT_base:
         await asyncio.sleep_ms(_DEFAULT_MS)
         self.dprint("Connecting to broker.")
         if self._ssl:
-            import ussl
+            try:
+                import ssl
+            except ImportError:
+                try:
+                    import ussl as ssl
+                except ImportError:
+                    raise RuntimeError("SSL no soportado en este firmware")
 
-            self._sock = ussl.wrap_socket(self._sock, **self._ssl_params)
+            self._sock = ssl.wrap_socket(self._sock, **self._ssl_params)
         premsg = bytearray(b"\x10\0\0\0\0\0")
         msg = bytearray(b"\x04MQTT\x04\0\0\0")  # Protocol 3.1.1
 

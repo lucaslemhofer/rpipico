@@ -13,53 +13,96 @@
 # red LED: ON == WiFi fail
 # green LED heartbeat: demonstrates scheduler is running.
 
-from mqtt_as import MQTTClient
-from mqtt_local import config
-import uasyncio as asyncio
-import dht, machine
+#Importacion de librerias y herramientas
+from mqtt_as import MQTTClient  #Importa el cliente para hablar con el idioma MQTT
+from mqtt_local import config   #Carga los datos de WIFI y servidor
+import uasyncio as asyncio      #Multitarea asincrona
+import dht, machine             #Herramientas para el sensor y los pines fisicos
+import ujson 
+from mac import ID_DEVICE
+#import btree
 
-d = dht.DHT22(machine.Pin(13))
+print(ID_DEVICE)
 
-def sub_cb(topic, msg, retained):
-    print('Topic = {} -> Valor = {}'.format(topic.decode(), msg.decode()))
+#Toma del sensor
+d = dht.DHT22(machine.Pin(15))  #DHT22 conectado en el pin 15 del RB Pi
 
-async def wifi_han(state):
-    print('Wifi is ', 'up' if state else 'down')
-    await asyncio.sleep(1)
+#El receptor de mensajes 
+async def messages(client):
+    async for topic, msg, retained in client.queue:
+        print('Topic = {} -> Valor = {}'.format(topic.decode(), msg.decode()))
+#Esta funcion se queda esperando a que llegue algun mensaje en al cola
+#Es el encargado de la comunicacion entrante
 
-# If you connect with clean_session True, must re-subscribe (MQTT spec 3.1.2.4)
-async def conn_han(client):
-    await client.subscribe('topico/temperatura', 1)
-    await client.subscribe('topico/humedad', 1)
+#Gestor de conexion
+async def up(client):  # Respond to connectivity being (re)established
+    while True:
+        await client.up.wait()  # Wait on an Event
+        client.up.clear()
+        print("Conectado con exito")
+        await client.subscribe(f"{ID_DEVICE}/comandos", 1)  # renew subscriptions
+#Solo se activa cuando client.up cambia, se encarga del renovar las suscripciones
+
+#Lectura y envio
+async def sensor(client):
+    while True:
+        try:
+            d.measure()
+            datos = {
+                "temperatura": d.temperature(),
+                "humedad": d.humidity(),
+                "setpoint": 24.0,   # se establece 24 grados por defecto
+                "periodo": 20       # se establece 20 segundos por defecto
+                "modo": "auto"        
+            }
+            
+            envio_datos = ujson.dumps(datos)
+            await client.publish(ID_DEVICE, envio_datos, qos=1)
+
+        except OSError:
+            print("Error: No se pudo leer el sensor.")
+        
+        await asyncio.sleep(20) 
+#Encargado de recolectar los datos.
+#Cada 20 s envia los datos sensados por el DHT22, enviandolos al servidor
 
 async def main(client):
-    await client.connect()
+    await client.connect()  #Se conecta al servidor
+    await asyncio.sleep(2)  # Give broker time
+
+    # Lanzamos todas las tareas al mismo tiempo
+    asyncio.create_task(messages(client))
+    asyncio.create_task(up(client))  
+    print("Sistema iniciado. Monitoreando sensor")
+    await sensor(client)
+
+"""async def main(client):
+    await client.connect()  #Se conecta al servidor
     n = 0
     await asyncio.sleep(2)  # Give broker time
     while True:
         try:
-            d.measure()
+            d.measure()     #Toma la lectura del sensor
             try:
                 temperatura=d.temperature()
-                await client.publish('topico/temperatura', '{}'.format(temperatura), qos = 1)
+                #Envia la temperatura al servidor 
+                await client.publish('mac/temperatura', '{}'.format(temperatura), qos = 1)
             except OSError as e:
                 print("sin sensor temperatura")
             try:
                 humedad=d.humidity()
-                await client.publish('topico/humedad', '{}'.format(humedad), qos = 1)
+                await client.publish('mac/humedad', '{}'.format(humedad), qos = 1)
             except OSError as e:
                 print("sin sensor humedad")
         except OSError as e:
             print("sin sensor")
-        await asyncio.sleep(20)  # Broker is slow
+        await asyncio.sleep(20)  # Broker is slow, duerme 20 segundos antes de volver a medir"""
 
-# Define configuration
-config['subs_cb'] = sub_cb
-config['connect_coro'] = conn_han
-config['wifi_coro'] = wifi_han
+#Configuracion
+config['queue_len'] = 10    #Tamaño del buzon de mensajes
 config['ssl'] = True
 
-# Set up client
+# Set up client/arranque del sistema
 MQTTClient.DEBUG = True  # Optional
 client = MQTTClient(config)
 try:
