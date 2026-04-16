@@ -1,4 +1,4 @@
-# Trabajo Praáctico N°1 - Termostato
+# Trabajo Práctico N°1 - Termostato
 # Autor: Lemhofer, Lucas Ezequiel
 # FIO - UNaM
 # Carrera: Ingeniería en Computación 
